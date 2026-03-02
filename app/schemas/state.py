@@ -26,3 +26,6 @@ class AgentState(TypedDict, total=False):
     final_response: dict[str, Any] | None
 
     search_check_cycle: int
+
+    # Лог для отдачи на фронт (строки, которые обычно в консоль)
+    log_sink: list[str]

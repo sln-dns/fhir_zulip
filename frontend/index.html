@@ -34,6 +34,24 @@
       </div>
     </form>
 
+    <!-- Лог и индикатор ожидания -->
+    <div class="mb-6 p-4 bg-slate-100 border border-slate-200 rounded-lg" x-show="loading || (response && response.logs && response.logs.length)">
+      <h2 class="text-sm font-semibold text-slate-600 uppercase mb-2">Лог</h2>
+      <div class="flex items-center gap-3 mb-2" x-show="loading">
+        <span class="inline-block w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></span>
+        <span class="text-slate-600 font-medium" x-text="loading ? 'Идёт поиск и обработка... ' + elapsedText : ''"></span>
+      </div>
+      <div class="text-sm text-slate-500 mb-2" x-show="loading && !response?.logs?.length">
+        Ожидайте, запрос может занять несколько минут. Лог появится после завершения.
+      </div>
+      <div class="mt-2 max-h-48 overflow-y-auto font-mono text-xs text-slate-700 bg-white rounded border border-slate-200 p-2 space-y-0.5" x-show="(response && response.logs && response.logs.length) || loading">
+        <div x-show="loading && (!response || !response.logs || !response.logs.length)" class="text-slate-400 italic">Ожидание лога...</div>
+        <template x-for="(line, i) in (response?.logs || [])" :key="i">
+          <div class="whitespace-pre-wrap break-words" x-text="line"></div>
+        </template>
+      </div>
+    </div>
+
     <div x-show="error" x-cloak class="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
       <span x-text="error"></span>
     </div>
@@ -95,6 +113,14 @@
         loading: false,
         error: '',
         response: null,
+        elapsedSeconds: 0,
+        _timer: null,
+
+        get elapsedText() {
+          const m = Math.floor(this.elapsedSeconds / 60);
+          const s = this.elapsedSeconds % 60;
+          return m > 0 ? `${m} мин ${s} с` : `${s} с`;
+        },
 
         get answerHtml() {
           if (!this.response?.answer) return '';
@@ -111,6 +137,8 @@
           this.loading = true;
           this.error = '';
           this.response = null;
+          this.elapsedSeconds = 0;
+          this._timer = setInterval(() => { this.elapsedSeconds++; }, 1000);
           try {
             const res = await fetch('/ask', {
               method: 'POST',
@@ -124,6 +152,8 @@
             this.error = e.message || 'Ошибка запроса';
           } finally {
             this.loading = false;
+            if (this._timer) clearInterval(this._timer);
+            this._timer = null;
           }
         },
       };

@@ -65,10 +65,16 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
     model = settings.agent_model("search_agent")
     task_description = task if not user_input else f"{task}\nВопрос: {user_input}"
     log = settings.log_search_agent
+    log_sink = state.get("log_sink") if isinstance(state.get("log_sink"), list) else None
+
+    def emit(msg: str) -> None:
+        if log_sink is not None:
+            log_sink.append(msg)
+        if log:
+            print(msg)
 
     # --- Шаг 1: генерация поисковых запросов ---
-    if log:
-        print("[search_agent] Шаг 1: генерация поисковых запросов (LLM)...")
+    emit("[search_agent] Шаг 1: генерация поисковых запросов (LLM)...")
     if not can_llm():
         return _empty_findings(task, "Достигнут лимит вызовов LLM до генерации запросов.")
 
@@ -83,12 +89,10 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
     queries = queries_out.queries[: settings.max_search_queries]
     if not queries:
         queries = [task]
-    if log:
-        print(f"[search_agent] Запросы ({len(queries)}): {queries[:3]}{'...' if len(queries) > 3 else ''}")
+    emit(f"[search_agent] Запросы ({len(queries)}): {queries[:3]}{'...' if len(queries) > 3 else ''}")
 
     # --- Шаг 2: подбор стримов ---
-    if log:
-        print("[search_agent] Шаг 2: list_streams (Zulip)...")
+    emit("[search_agent] Шаг 2: list_streams (Zulip)...")
     if not can_zulip():
         return _empty_findings(task, "Достигнут лимит вызовов Zulip до получения стримов.")
 
@@ -97,13 +101,11 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
 
     if not streams:
         return _empty_findings(task, "Стримы не получены.")
-    if log:
-        print(f"[search_agent] Стримов получено: {len(streams)}")
+    emit(f"[search_agent] Стримов получено: {len(streams)}")
 
     if not can_llm():
         return _empty_findings(task, "Достигнут лимит вызовов LLM до отбора стримов.")
-    if log:
-        print("[search_agent] Отбор стримов (LLM)...")
+    emit("[search_agent] Отбор стримов (LLM)...")
     streams_list = "\n".join(f"id={s.id}, name={s.name}, description={s.description or ''}" for s in streams)
     user_msg = STREAM_SELECTION_USER.format(
         task_description=task_description,
@@ -121,15 +123,13 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
     stream_ids = [sid for sid in sel.stream_ids if any(s.id == sid for s in streams)][: settings.max_streams_select]
     if not stream_ids:
         stream_ids = [s.id for s in streams[: settings.max_streams_select]]
-    if log:
-        names = [stream_id_to_stream[sid].name for sid in stream_ids if sid in stream_id_to_stream]
-        print(f"[search_agent] Выбрано стримов: {len(stream_ids)} — {names[:5]}{'...' if len(names) > 5 else ''}")
+    names = [stream_id_to_stream[sid].name for sid in stream_ids if sid in stream_id_to_stream]
+    emit(f"[search_agent] Выбрано стримов: {len(stream_ids)} — {names[:5]}{'...' if len(names) > 5 else ''}")
 
     # --- Шаг 3: подбор топиков по каждому стриму ---
     pairs: list[tuple[int, str]] = []  # (stream_id, topic_name)
 
-    if log:
-        print("[search_agent] Шаг 3: list_topics + отбор топиков по стримам (Zulip + LLM)...")
+    emit("[search_agent] Шаг 3: list_topics + отбор топиков по стримам (Zulip + LLM)...")
     for sid in stream_ids:
         if not can_zulip():
             break
@@ -163,12 +163,10 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
             break
 
     pairs = pairs[: settings.max_topics_total]
-    if log:
-        print(f"[search_agent] Пар (стрим, топик): {len(pairs)}")
+    emit(f"[search_agent] Пар (стрим, топик): {len(pairs)}")
 
     # --- Шаг 4: сбор сообщений по парам (stream, topic) ---
-    if log:
-        print("[search_agent] Шаг 4: list_messages_in_topic по парам (Zulip)...")
+    emit("[search_agent] Шаг 4: list_messages_in_topic по парам (Zulip)...")
     all_messages: list[tuple[int, str, Message]] = []  # (stream_id, topic_name, message)
     for sid, tname in pairs:
         if not can_zulip():
@@ -178,14 +176,12 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
         for m in msgs:
             all_messages.append((sid, tname, m))
 
-    if log:
-        print(f"[search_agent] Собрано сообщений: {len(all_messages)} (Zulip вызовов: {zulip_calls})")
+    emit(f"[search_agent] Собрано сообщений: {len(all_messages)} (Zulip вызовов: {zulip_calls})")
     if not all_messages:
         return _empty_findings(task, "В выбранных стримах и топиках сообщений не найдено.")
 
     # --- Шаг 5: оценка релевантности (батчами) ---
-    if log:
-        print("[search_agent] Шаг 5: оценка релевантности сообщений (LLM, батчами)...")
+    emit("[search_agent] Шаг 5: оценка релевантности сообщений (LLM, батчами)...")
     relevant_indices: set[int] = set()
     verdict = "no"
     summary = ""
@@ -213,8 +209,7 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
             verdict = rel_out.verdict
         if rel_out.summary:
             summary = rel_out.summary
-    if log:
-        print(f"[search_agent] Релевантных сообщений: {len(relevant_indices)}, вердикт: {verdict} (LLM вызовов: {llm_calls})")
+    emit(f"[search_agent] Релевантных сообщений: {len(relevant_indices)}, вердикт: {verdict} (LLM вызовов: {llm_calls})")
 
     if not summary:
         if relevant_indices:
@@ -223,8 +218,7 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
             summary = "В выбранных стримах и топиках ответа на вопрос не найдено."
 
     # --- Шаг 6: формирование curated_findings только из релевантных ---
-    if log:
-        print("[search_agent] Шаг 6: формирование curated_findings...")
+    emit("[search_agent] Шаг 6: формирование curated_findings...")
     items: list[MessageFinding] = []
     json_snippets: list[dict[str, str]] = []
 
@@ -251,8 +245,7 @@ def search_agent_node(state: AgentState) -> dict[str, Any]:
         summary=summary,
         next_suggested_queries=[],
     )
-    if log:
-        print(f"[search_agent] Готово: {len(items)} сообщений в подборке, {len(json_snippets)} json_snippets")
+    emit(f"[search_agent] Готово: {len(items)} сообщений в подборке, {len(json_snippets)} json_snippets")
     return {"curated_findings": findings.model_dump()}
 
 

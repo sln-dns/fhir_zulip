@@ -45,9 +45,15 @@ def orchestrator_node(state: AgentState) -> dict[str, Any]:
                 search_plan=decision.search_plan or [],
             )
 
+        log_sink = state.get("log_sink") if isinstance(state.get("log_sink"), list) else None
+        line1 = f"[orchestrator] search_task: {decision.search_task or '(пусто)'}"
+        line2 = f"[orchestrator] search_plan: {decision.search_plan or []}"
+        if log_sink is not None:
+            log_sink.append(line1)
+            log_sink.append(line2)
         if settings.log_orchestrator:
-            print("[orchestrator] search_task:", decision.search_task or "(пусто)")
-            print("[orchestrator] search_plan:", decision.search_plan or [])
+            print(line1)
+            print(line2)
 
         out: dict[str, Any] = {
             "orchestrator_output": decision.model_dump(),

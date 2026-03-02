@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FHIR Q&A</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x/dist/cdn.min.js"></script>
+</head>
+<body class="bg-slate-50 min-h-screen">
+  <div class="max-w-3xl mx-auto px-4 py-8" x-data="fhirQA()">
+    <header class="mb-8">
+      <h1 class="text-2xl font-bold text-slate-800">FHIR Q&A</h1>
+      <p class="text-slate-600 mt-1">Задайте вопрос о FHIR — система поищет в обсуждениях chat.fhir.org и ответит.</p>
+    </header>
+
+    <form @submit.prevent="ask" class="mb-6">
+      <div class="flex gap-2">
+        <input
+          type="text"
+          x-model="message"
+          placeholder="Например: чем R4 отличается от R5?"
+          class="flex-1 px-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+          :disabled="loading"
+        >
+        <button
+          type="submit"
+          :disabled="loading || !message.trim()"
+          class="px-6 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span x-show="!loading">Спросить</span>
+          <span x-show="loading" x-cloak>...</span>
+        </button>
+      </div>
+    </form>
+
+    <div x-show="error" x-cloak class="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
+      <span x-text="error"></span>
+    </div>
+
+    <div x-show="response" x-cloak class="space-y-4">
+      <section class="p-4 bg-white rounded-lg shadow-sm border border-slate-200">
+        <h2 class="text-sm font-semibold text-slate-500 uppercase mb-2">Ответ</h2>
+        <div class="prose prose-slate max-w-none" x-html="answerHtml"></div>
+      </section>
+
+      <template x-if="response?.sources?.length">
+        <section class="p-4 bg-white rounded-lg shadow-sm border border-slate-200">
+          <h2 class="text-sm font-semibold text-slate-500 uppercase mb-2">Источники</h2>
+          <ul class="space-y-1">
+            <template x-for="s in response.sources" :key="s.url">
+              <li>
+                <a :href="s.url" target="_blank" rel="noopener" class="text-blue-600 hover:underline"
+                  x-text="s.title || s.url"></a>
+              </li>
+            </template>
+          </ul>
+        </section>
+      </template>
+
+      <template x-if="response?.json_snippets?.length">
+        <section class="p-4 bg-white rounded-lg shadow-sm border border-slate-200">
+          <h2 class="text-sm font-semibold text-slate-500 uppercase mb-2">JSON-примеры</h2>
+          <div class="space-y-3">
+            <template x-for="(snip, i) in response.json_snippets" :key="i">
+              <div>
+                <p x-show="snip.description" class="text-sm text-slate-600 mb-1" x-text="snip.description"></p>
+                <pre class="p-3 bg-slate-100 rounded text-sm overflow-x-auto" x-text="snip.content"></pre>
+                <a x-show="snip.source_url" :href="snip.source_url" target="_blank" rel="noopener"
+                  class="text-xs text-blue-600 hover:underline">Источник</a>
+              </div>
+            </template>
+          </div>
+        </section>
+      </template>
+
+      <div x-show="response?.caveat" x-cloak class="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-sm">
+        <strong>Оговорка:</strong> <span x-text="response?.caveat"></span>
+      </div>
+    </div>
+
+    <div x-show="!response && !loading && !error" class="text-slate-500 text-center py-12">
+      Введите вопрос и нажмите «Спросить».
+    </div>
+  </div>
+
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+
+  <script>
+    function fhirQA() {
+      return {
+        message: '',
+        loading: false,
+        error: '',
+        response: null,
+
+        get answerHtml() {
+          if (!this.response?.answer) return '';
+          const text = this.response.answer;
+          return text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\n/g, '<br>');
+        },
+
+        async ask() {
+          if (!this.message.trim()) return;
+          this.loading = true;
+          this.error = '';
+          this.response = null;
+          try {
+            const res = await fetch('/ask', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: this.message.trim() }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || res.statusText);
+            this.response = data;
+          } catch (e) {
+            this.error = e.message || 'Ошибка запроса';
+          } finally {
+            this.loading = false;
+          }
+        },
+      };
+    }
+  </script>
+</body>
+</html>

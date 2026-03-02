@@ -65,3 +65,7 @@ ehthumbs.db
 # uv (опционально: раскомментировать, если не хотите коммитить кэш)
 # .uv/
 # uv.lock обычно коммитим для воспроизводимости сборки
+
+.dockerignore
+docker-compose.yml
+Dockerfile
